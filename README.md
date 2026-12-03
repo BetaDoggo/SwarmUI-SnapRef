@@ -2,11 +2,13 @@
 
 A [SwarmUI](https://github.com/mcmonkeyprojects/SwarmUI) extension for the [SnapRef](https://github.com/ArcAnima/SnapRef) reference adapter for anima. It works with any standard anima model, including turbo.
 
+It also runs [SnapRef Moss](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1), the same idea for MOSS Image: pick **Moss PRE1 (MOSS Image)** as the SnapRef Model. See [MOSS Image](#moss-image).
+
 ## Install
 
 Just clone it into your extensions folder. The node is included, and the selected model will be downloaded on the first generation.
 
-Remote comfyui installs will require manually moving the included node into that installation's custom node folder.
+Remote comfyui installs will require manually moving the included nodes (`comfy_node/snapref`, and `comfy_node/snapref_moss` for MOSS Image) into that installation's custom node folder.
 
 ## Use
 
@@ -14,7 +16,9 @@ Remote comfyui installs will require manually moving the included node into that
 2. Enable the **SnapRef** group.
 3. Prompt the model like normal. The snapref repo has some guidelines, but regular prompts should be enough. You don't need to specify character details unless you're trying to change them. Results and flexibility tend to vary with the input image.
 
-Up to five prompt images are used, any more are ignored.
+Up to five prompt images are used, any more are ignored (four with MOSS Image).
+
+The **SnapRef Model** list says which model each set of weights is for: the Anima ones end in *(Anima)*, SnapRef Moss in *(MOSS Image)*. Picking weights for the wrong model gives an error that names the right ones.
 
 There are some extra parameters you can play with which are fairly self explanatory, results vary.
 
@@ -24,25 +28,63 @@ For two characters, stitch them side by side into one picture and prompt `2girls
 
 Style mode needs the `v2s-pre1` model, a preview release. It takes only the art style of the prompt images, so describe the character and the scene in the prompt as you would without a reference. Several images should be in the same art style; they can show different characters. The character modes of `v2s-pre1` give the same results as `v2a`.
 
+### Mix mode
+
+Mix takes the character from one image and the art style from another in one generation. It is experimental upstream: the adapter was never trained on the combination. Its style images need `v2s-pre1`.
+
+The first prompt image is the character and the next one or two are the style; write only the scene in the prompt. With **SnapRef Mix Character Images** (advanced) at 2, the first two images are two views of the same character and up to two after them are the style, so at most four images are used.
+
+- **SnapRef Strength** is how much the character image counts, **SnapRef Style Strength** how much the style images count.
+- The Mix-only parameters (Style Strength, Mix Character Mode, Mix Character Images) are shown only while the mode is Mix.
+- **SnapRef Mix Character Mode**: *Character* (default) reads only the character, so the style images set the look. *Character & Style* also brings the character image's own look; the character stays closer to its image and takes less from the style. Try it when the character drifts.
+- Fidelity works as in the other modes. SnapRef Megapixels and SnapRef Caption don't apply: Mix reads every image at 1 megapixel with no caption, and refuses other values.
+
+Mix needs the SnapRef (Mix) node: the bundled node has it, and so does the comfy-rust backend. A remote ComfyUI with an older copy of the node gets an error asking to update it.
+
+### MOSS Image
+
+SnapRef Moss PRE1 is a preview for MOSS Image: one to four pictures of one character, and only the scene in the prompt. Its adapter was trained on MOSS Image Base; upstream evaluated it at 28 steps, CFG 4, euler / simple.
+
+- It has one mode, so SnapRef Mode, Caption and Megapixels are hidden with it (and refused if sent anyway). Every picture is read at up to 0.5 megapixels.
+- **SnapRef Strength** is how strongly the pictures are read, 1 as trained. Every picture counts the same.
+- **SnapRef Fidelity** works as with Anima: lower values give the prompt more room, for example to change the outfit.
+- **SnapRef Background** (advanced, shown only with MOSS Image) is which part of each picture is read. *Auto* reads the character only: the picture's transparency when it has some, otherwise the background found by isnetis, the anime segmentation model the adapter was trained with. *Remove* fails instead of reading the whole picture when no background can be found. *Keep* reads the whole picture.
+- **SnapRef Skip Layer Guidance** (advanced, shown only with MOSS Image, on by default) leaves block 22 out of the negative prompt's pass on every step, as upstream evaluated SnapRef Moss (ComfyUI's Skip Layer Guidance DiT Simple node, single layers `22`). Turn it off for plain CFG.
+
+isnetis (`isnetis.onnx`, about 170 MB) is downloaded into the `background_removal` folder of your models the first time it is needed. The bundled node finds it there through the `SNAPREF_MOSS_ISNETIS` environment variable, which the extension sets for the ComfyUI it starts; a remote ComfyUI looks for it as the [node's README](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1) says, and needs `onnxruntime`.
+
+SnapRef Moss needs the SnapRef Moss (Advanced) node: the bundled node has it, and so does the comfy-rust backend.
+
 ## Network connections
 
-The only connection this extension makes is the weights download from Hugging Face
-(`https://huggingface.co/0ppxnhximxr/snapref-<repo>/resolve/main/snapref_<version>.safetensors`, for example
-`snapref-v2s/resolve/main/snapref_v2s_pre1.safetensors`). It happens once
-per version, during the first generation with SnapRef enabled that needs that version. To avoid it, put the
-`.safetensors` file in your LoRA folder yourself before generating; nothing is downloaded when it is already there.
-The bundled ComfyUI node makes no connections.
+The only connections this extension makes are downloads from Hugging Face:
+
+- the weights (`https://huggingface.co/0ppxnhximxr/<repo>/resolve/main/<file>.safetensors`, for example
+  `snapref-v2s/resolve/main/snapref_v2s_pre1.safetensors` or `SnapRef-Moss-PRE1/resolve/main/snapref_moss_v1_pre1.safetensors`),
+  once per version, during the first generation with SnapRef enabled that needs that version;
+- isnetis (`https://huggingface.co/skytnt/anime-seg/resolve/main/isnetis.onnx`), once, during the first MOSS Image
+  generation whose SnapRef Background isn't *Keep*.
+
+To avoid them, put the `.safetensors` file in your LoRA folder, and `isnetis.onnx` in `background_removal` in your
+models folder, yourself before generating; nothing is downloaded when they are already there. The bundled ComfyUI nodes
+make no connections (the SnapRef Moss node could download isnetis itself, but the extension points it at the file
+above).
 
 ## Credits
 
-SnapRef, its weights and its ComfyUI node are by [ArcAnima](https://github.com/ArcAnima/SnapRef). This extension only
-connects them to SwarmUI.
+SnapRef, its weights and its ComfyUI node are by [ArcAnima](https://github.com/ArcAnima/SnapRef). SnapRef Moss, its
+weights and its ComfyUI node are by [0ppxnhximxr](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1). isnetis is
+[skytnt's anime-seg](https://huggingface.co/skytnt/anime-seg). This extension only connects them to SwarmUI.
 
 ## License
 
 - This extension (`SnapRefExtension.cs`, `SnapRef.csproj`, this README): Apache-2.0, see `LICENSE`.
-- `comfy_node/snapref/`: copy of the SnapRef ComfyUI node, Apache-2.0, see `comfy_node/snapref/LICENSE`. Modified in
-  `__init__.py` so SnapRef (Advanced) takes up to five references (`image_4`, `image_5`, `weight_4`, `weight_5`);
-  otherwise unchanged.
+- `comfy_node/snapref/`: copy of the SnapRef ComfyUI node (upstream commit `1d186917`, the one that adds Mix),
+  Apache-2.0, see `comfy_node/snapref/LICENSE`. Modified in `__init__.py` so SnapRef (Advanced) takes up to five
+  references (`image_4`, `image_5`, `weight_4`, `weight_5`); otherwise unchanged.
+- `comfy_node/snapref_moss/`: copy of the SnapRef Moss ComfyUI node (`comfyui/ComfyUI-SnapRef-Moss` in the
+  SnapRef-Moss-PRE1 repository, version 0.1.0), Apache-2.0, see `comfy_node/snapref_moss/LICENSE`. Unchanged; its
+  README and example workflows are left out.
+- SnapRef Moss weights: Apache-2.0, see the [model card](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1).
 - SnapRef weights: a derivative of the CircleStone Model under the CircleStone Labs Non-Commercial License v1.2.
   See the [model card](https://huggingface.co/0ppxnhximxr/snapref-v2a).

@@ -9,16 +9,34 @@ using System.IO;
 
 namespace BetaDoggo.Extensions.SnapRef;
 
-/// <summary>Adds the SnapRef reference adapter for Anima (https://github.com/ArcAnima/SnapRef), with the prompt box images as the reference.</summary>
+/// <summary>Adds the SnapRef reference adapters, for Anima (https://github.com/ArcAnima/SnapRef) and for MOSS Image (SnapRef Moss, https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1), with the prompt box images as the reference.</summary>
 public class SnapRefExtension : Extension
 {
     public const string FeatureID = "snapref";
 
+    /// <summary>Set when the backend has the SnapRef (Mix) node (<c>SnapRefMixSockets</c>), which Mix mode sends.</summary>
+    public const string MixFeatureID = "snapref_mix";
+
+    /// <summary>Set when the backend has the SnapRef Moss (Advanced) node (<c>SnapRefMossAdvanced</c>), which the MOSS Image weights send.</summary>
+    public const string MossFeatureID = "snapref_moss";
+
+    /// <summary>Set when the backend has <c>SkipLayerGuidanceDiTSimple</c>, which SnapRef Moss is evaluated with.</summary>
+    public const string SkipLayerFeatureID = "snapref_skip_layer";
+
+    /// <summary>The block SnapRef Moss's workflows leave out of the negative pass (<c>SkipLayerGuidanceDiTSimple</c>, <c>single_layers</c>).</summary>
+    public const string MossSkipLayers = "22";
+
+    /// <summary>Most prompt images SnapRef Moss reads: its node has inputs image_1 to image_4.</summary>
+    public const int MaxMossReferences = 4;
+
+    /// <summary>isnetis (skytnt/anime-seg), the background matte SnapRef Moss was trained with, kept in the models' <c>background_removal</c> folder.</summary>
+    public const string IsnetisFile = "isnetis.onnx", IsnetisUrl = "https://huggingface.co/skytnt/anime-seg/resolve/main/isnetis.onnx", IsnetisHash = "f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99";
+
     /// <summary>Most prompt images used as references: the bundled SnapRef (Advanced) node has inputs image to image_5.</summary>
     public const int MaxReferences = 5;
 
-    /// <summary>A downloadable set of SnapRef weights. <paramref name="HasStyleMode"/> is true when the adapter carries the style branch that Style mode needs.</summary>
-    public record class SnapRefWeights(string Repo, string FileName, string Hash, bool HasStyleMode = false)
+    /// <summary>A downloadable set of SnapRef weights, shown as <paramref name="Label"/>. <paramref name="HasStyleMode"/> is true when the adapter carries the style branch that Style mode needs. <paramref name="Moss"/> marks SnapRef Moss, for MOSS Image; the others are for Anima.</summary>
+    public record class SnapRefWeights(string Repo, string FileName, string Hash, string Label, bool HasStyleMode = false, bool Moss = false)
     {
         public string Url => $"https://huggingface.co/0ppxnhximxr/{Repo}/resolve/main/{FileName}";
     }
@@ -26,15 +44,20 @@ public class SnapRefExtension : Extension
     /// <summary>All known SnapRef weights, keyed by the value of <see cref="ModelVersion"/>. Hashes are from the SHA256SUMS file of each repo.</summary>
     public static Dictionary<string, SnapRefWeights> Weights = new()
     {
-        ["v2a"] = new("snapref-v2a", "snapref_v2a.safetensors", "8a22fc28d060447544eda283b36efe2dcdbad7422cbc0b8d42828d55a8a61ab4"),
-        ["v1a"] = new("snapref-v1a", "snapref_v1a.safetensors", "0b8c6897845bb721c46977eae034a95492aa39cf22342b345f7e0315f4bd81fd"),
-        ["v1b"] = new("snapref-v1b", "snapref_v1b.safetensors", "a64f273a51c2f1db3e484507d8d4e74e1c98f74e2f4810cd1a86293a89599fc3"),
-        ["v2s-pre1"] = new("snapref-v2s", "snapref_v2s_pre1.safetensors", "95f91797827cbf5efd86e29fac5b2646df1505d46acb20f913877b3c9a429609", HasStyleMode: true)
+        ["v2a"] = new("snapref-v2a", "snapref_v2a.safetensors", "8a22fc28d060447544eda283b36efe2dcdbad7422cbc0b8d42828d55a8a61ab4", "v2a (Anima)"),
+        ["v1a"] = new("snapref-v1a", "snapref_v1a.safetensors", "0b8c6897845bb721c46977eae034a95492aa39cf22342b345f7e0315f4bd81fd", "v1a (Anima)"),
+        ["v1b"] = new("snapref-v1b", "snapref_v1b.safetensors", "a64f273a51c2f1db3e484507d8d4e74e1c98f74e2f4810cd1a86293a89599fc3", "v1b (Anima)"),
+        ["v2s-pre1"] = new("snapref-v2s", "snapref_v2s_pre1.safetensors", "95f91797827cbf5efd86e29fac5b2646df1505d46acb20f913877b3c9a429609", "v2s-pre1 (Anima)", HasStyleMode: true),
+        ["moss-pre1"] = new("SnapRef-Moss-PRE1", "snapref_moss_v1_pre1.safetensors", "6cb398e06bdf58772c2632e1677078ae18ec94d4caaca69c6bc7895b65e7a1ad", "Moss PRE1 (MOSS Image)", Moss: true)
     };
 
-    public static T2IRegisteredParam<string> ModelVersion, Mode, RefCaption;
+    public static T2IRegisteredParam<string> ModelVersion, Mode, MixCharacterMode, RefCaption, Background;
 
-    public static T2IRegisteredParam<double> Strength, Fidelity, RefMegapixels;
+    public static T2IRegisteredParam<double> Strength, StyleStrength, Fidelity, RefMegapixels;
+
+    public static T2IRegisteredParam<int> MixCharacterImages;
+
+    public static T2IRegisteredParam<bool> SkipLayer;
 
     public static T2IParamGroup SnapRefGroup;
 
@@ -42,28 +65,54 @@ public class SnapRefExtension : Extension
     {
         // Self-started ComfyUI instances load the bundled node pack from here
         ComfyUISelfStartBackend.CustomNodePaths.Add(Path.GetFullPath(Path.Join(FilePath, "comfy_node")));
+        // Hides the parameters that don't apply to the chosen model and mode
+        ScriptFiles.Add("Assets/snapref.js");
     }
 
     public override void OnInit()
     {
         ComfyUIBackendExtension.NodeToFeatureMap["SnapRef"] = FeatureID;
-        SnapRefGroup = new("SnapRef", Toggles: true, Open: false, Description: "Reference adapter for Anima: uses the images in the prompt box as the reference.\nIn the character modes, write only the scene in the prompt, and every image must show the same character.\nIn Style mode, write the character and the scene, and the images should share one art style.\nUp to 5 images are used.");
-        ModelVersion = T2IParamTypes.Register<string>(new("SnapRef Model", "[SnapRef]\nWhich SnapRef weights to use. Missing weights are downloaded automatically on first use.\n'v2a' is the newest release, with a much stronger 'Character' mode.\n'v1b' has twice the LoRA rank of 'v1a'.\n'v2s-pre1' is a preview that adds Style mode; its character modes give the same results as 'v2a'.",
-            "v2a", GetValues: _ => [.. Weights.Keys], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 1, ChangeWeight: 2
+        ComfyUIBackendExtension.NodeToFeatureMap["SnapRefMixSockets"] = MixFeatureID;
+        ComfyUIBackendExtension.NodeToFeatureMap["SnapRefMossAdvanced"] = MossFeatureID;
+        ComfyUIBackendExtension.NodeToFeatureMap["SkipLayerGuidanceDiTSimple"] = SkipLayerFeatureID;
+        // The SnapRef Moss node looks for isnetis in this variable first: a self-started ComfyUI then uses the same file as every other backend instead of downloading its own
+        string isnetis = Utilities.CombinePathWithAbsolute(Program.ServerSettings.Paths.ActualModelRoot, "background_removal", IsnetisFile);
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SNAPREF_MOSS_ISNETIS")))
+        {
+            Environment.SetEnvironmentVariable("SNAPREF_MOSS_ISNETIS", isnetis);
+        }
+        SnapRefGroup = new("SnapRef", Toggles: true, Open: false, Description: "Reference adapter for Anima and MOSS Image: uses the images in the prompt box as the reference.\nIn the character modes, write only the scene in the prompt, and every image must show the same character.\nIn Style mode, write the character and the scene, and the images should share one art style.\nIn Mix mode, the first image gives the character and the next ones the art style; write only the scene.\nUp to 5 images are used (4 in Mix and with MOSS Image).");
+        ModelVersion = T2IParamTypes.Register<string>(new("SnapRef Model", "[SnapRef]\nWhich SnapRef weights to use, and the model they are for. Missing weights are downloaded automatically on first use.\n'v2a' is the newest Anima release, with a much stronger 'Character' mode.\n'v1b' has twice the LoRA rank of 'v1a'.\n'v2s-pre1' is a preview that adds Style mode; its character modes give the same results as 'v2a'.\n'Moss PRE1' is a preview for MOSS Image: up to 4 pictures of one character, with its background removed.",
+            "v2a", GetValues: _ => [.. Weights.Select(w => $"{w.Key}///{w.Value.Label}")], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 1, ChangeWeight: 2
             ));
-        Mode = T2IParamTypes.Register<string>(new("SnapRef Mode", "[SnapRef]\n'Character & Style' takes the character and the art style from the picture.\n'Character' takes only the character, the style comes from the model and your prompt.\n'Style' takes only the art style; write the character in the prompt. Needs 'v2s-pre1'.",
-            "cs", GetValues: _ => ["cs///Character & Style", "char///Character", "style///Style"], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 2
+        Mode = T2IParamTypes.Register<string>(new("SnapRef Mode", "[SnapRef]\n'Character & Style' takes the character and the art style from the picture.\n'Character' takes only the character, the style comes from the model and your prompt.\n'Style' takes only the art style; write the character in the prompt. Needs 'v2s-pre1'.\n'Mix' (experimental) takes the character from the first image and the art style from the next ones; write only the scene. Style images need 'v2s-pre1'.",
+            "cs", GetValues: _ => ["cs///Character & Style", "char///Character", "style///Style", "mix///Mix"], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 2
             ));
-        Strength = T2IParamTypes.Register<double>(new("SnapRef Strength", "[SnapRef]\nHow much the picture counts.\n1 is as trained, 0 is off, 2 is twice.",
+        Strength = T2IParamTypes.Register<double>(new("SnapRef Strength", "[SnapRef]\nHow much the picture counts.\n1 is as trained, 0 is off, 2 is twice.\nIn Mix mode, how much the character images count.",
             "1", Min: 0, Max: 2, Step: 0.05, ViewType: ParamViewType.SLIDER, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3, Examples: ["0.5", "1", "1.5"]
+            ));
+        StyleStrength = T2IParamTypes.Register<double>(new("SnapRef Style Strength", "[SnapRef]\nMix mode only: how much the style images count.\n1 is as trained, 0 leaves them out, 2 is twice.",
+            "1", Min: 0, Max: 2, Step: 0.05, ViewType: ParamViewType.SLIDER, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3.1, Examples: ["0.5", "1", "1.5"]
+            ));
+        MixCharacterMode = T2IParamTypes.Register<string>(new("SnapRef Mix Character Mode", "[SnapRef]\nMix mode only: how the character image is read.\n'Character' takes only the character, so the style images set the look (the most style).\n'Character & Style' also brings the character image's own look: the character stays closer to its image and takes less from the style images. Try it when the character drifts.",
+            "char", GetValues: _ => ["char///Character", "cs///Character & Style"], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3.2
+            ));
+        MixCharacterImages = T2IParamTypes.Register<int>(new("SnapRef Mix Character Images", "[SnapRef]\nMix mode only: how many of the first prompt images show the character (two views of the same character, such as a portrait and a full body shot).\nUp to two of the images after them give the art style.",
+            "1", Min: 1, Max: 2, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3.3, IsAdvanced: true
             ));
         Fidelity = T2IParamTypes.Register<double>(new("SnapRef Fidelity", "[SnapRef]\n1 keeps every detail of the picture, lower values follow the prompt more freely.\nValues below 1 are about 12% slower.",
             "1", Min: 0, Max: 1, Step: 0.05, ViewType: ParamViewType.SLIDER, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 4, Examples: ["0.5", "0.8", "1"]
             ));
-        RefMegapixels = T2IParamTypes.Register<double>(new("SnapRef Megapixels", "[SnapRef]\nThe picture is shrunk (never enlarged) to this area, keeping its aspect ratio.\nSnapRef is trained at 1 or below.",
+        RefMegapixels = T2IParamTypes.Register<double>(new("SnapRef Megapixels", "[SnapRef]\nThe picture is shrunk (never enlarged) to this area, keeping its aspect ratio.\nSnapRef is trained at 1 or below.\nMix mode always uses 1.",
             "1", Min: 0.25, Max: 2, Step: 0.05, ViewType: ParamViewType.SLIDER, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 5, IsAdvanced: true
             ));
-        RefCaption = T2IParamTypes.Register<string>(new("SnapRef Caption", "[SnapRef]\nOptional appearance tags of the picture (gender, solo, hair, eyes, outfit), with no name or artist.\nEmpty works.",
+        Background = T2IParamTypes.Register<string>(new("SnapRef Background", "[SnapRef]\nMOSS Image only: which part of each picture is read.\n'Auto' reads the character only: the picture's transparency when it has some, else the background found by isnetis (downloaded on first use, about 170 MB).\n'Remove' is the same, but fails instead of reading the whole picture when no background can be found.\n'Keep' reads the whole picture, background included.",
+            "auto", GetValues: _ => ["auto///Auto", "remove///Remove", "keep///Keep"], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 4.5, IsAdvanced: true
+            ));
+        SkipLayer = T2IParamTypes.Register<bool>(new("SnapRef Skip Layer Guidance", "[SnapRef]\nMOSS Image only: leaves block 22 out of the negative prompt's pass on every step, as SnapRef Moss was evaluated (ComfyUI's SkipLayerGuidanceDiTSimple, single_layers 22).\nOn by default; turn it off for plain CFG.",
+            "true", Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 4.6, IsAdvanced: true
+            ));
+        RefCaption = T2IParamTypes.Register<string>(new("SnapRef Caption", "[SnapRef]\nOptional appearance tags of the picture (gender, solo, hair, eyes, outfit), with no name or artist.\nEmpty works. Not available in Mix mode.",
             "", IgnoreIf: "", Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 6, IsAdvanced: true
             ));
         // -9.5 is after the model loader (LoRAs included), and before the steps that would otherwise act on the prompt images (-7)
@@ -77,38 +126,92 @@ public class SnapRefExtension : Extension
             {
                 throw new SwarmUserErrorException("SnapRef parameters specified, but the SnapRef node isn't available on this backend");
             }
-            if (!g.IsAnima())
+            if (!Weights.TryGetValue(version, out SnapRefWeights weights))
             {
-                throw new SwarmUserErrorException("SnapRef only works with Anima models");
+                throw new SwarmUserErrorException($"Unknown SnapRef model '{version}'");
+            }
+            if (weights.Moss)
+            {
+                if (!g.IsMossImage())
+                {
+                    throw new SwarmUserErrorException($"SnapRef '{weights.Label}' only works with MOSS Image models. For Anima, pick one of the Anima SnapRef models.");
+                }
+            }
+            else if (!g.IsAnima())
+            {
+                throw new SwarmUserErrorException(g.IsMossImage() ? "This SnapRef model is for Anima. For MOSS Image, set SnapRef Model to 'Moss PRE1 (MOSS Image)'." : "SnapRef only works with Anima and MOSS Image models");
             }
             if (!g.UserInput.TryGet(T2IParamTypes.PromptImages, out List<Image> references) || references.Count == 0)
             {
                 throw new SwarmUserErrorException("SnapRef is enabled, but there is no image in the prompt box to use as the reference");
             }
-            if (!Weights.TryGetValue(version, out SnapRefWeights weights))
+            if (weights.Moss)
             {
-                throw new SwarmUserErrorException($"Unknown SnapRef model '{version}'");
+                AddMoss(g, weights, references);
+                return;
+            }
+            if (g.UserInput.TryGet(SkipLayer, out bool animaSkipLayer) && !animaSkipLayer)
+            {
+                throw new SwarmUserErrorException("SnapRef Skip Layer Guidance is for MOSS Image: SnapRef for Anima doesn't use it");
+            }
+            if (g.UserInput.TryGet(Background, out string animaBackground) && animaBackground != "auto")
+            {
+                throw new SwarmUserErrorException("SnapRef Background is for MOSS Image: SnapRef for Anima reads the whole picture");
             }
             string mode = g.UserInput.Get(Mode, "cs");
             if (mode == "style" && !weights.HasStyleMode)
             {
                 throw new SwarmUserErrorException($"SnapRef Style mode needs the 'v2s-pre1' model, '{version}' has no Style mode");
             }
-            // The original input still has to fill '${promptimages.0}' tags and the metadata, so only this generator's view of it loses the prompt images
-            T2IParamInput withoutPromptImages = g.UserInput.Clone();
-            withoutPromptImages.ExtraMeta = g.UserInput.ExtraMeta;
-            withoutPromptImages.ParamsQueried = g.UserInput.ParamsQueried;
-            withoutPromptImages.Remove(T2IParamTypes.PromptImages);
-            g.UserInput = withoutPromptImages;
+            bool mix = mode == "mix";
+            int characterImages = Math.Clamp(g.UserInput.Get(MixCharacterImages, 1), 1, 2);
+            if (mix)
+            {
+                if (!g.Features.Contains(MixFeatureID))
+                {
+                    throw new SwarmUserErrorException("SnapRef Mix mode needs the SnapRef (Mix) node, which this backend doesn't have. Update the SnapRef node (or the backend).");
+                }
+                if (references.Count > characterImages && g.UserInput.Get(StyleStrength, 1) > 0 && !weights.HasStyleMode)
+                {
+                    throw new SwarmUserErrorException($"SnapRef Mix mode's style images need the 'v2s-pre1' model, '{version}' has no Style mode");
+                }
+                if (g.UserInput.Get(RefCaption, "") != "" || g.UserInput.Get(RefMegapixels, 1) != 1)
+                {
+                    throw new SwarmUserErrorException("SnapRef Caption and SnapRef Megapixels don't apply in Mix mode, which reads every image at 1 megapixel with no caption. Clear the caption and set Megapixels to 1.");
+                }
+            }
+            HidePromptImages(g);
             double strength = g.UserInput.Get(Strength, 1);
-            if (strength <= 0)
+            double styleStrength = g.UserInput.Get(StyleStrength, 1);
+            if (strength <= 0 && (!mix || styleStrength <= 0))
             {
                 return;
             }
-            string[] loraFolders = Program.ServerSettings.Paths.SDLoraFolder.Split(';');
-            if (!loraFolders.Any(folder => File.Exists(Utilities.CombinePathWithAbsolute(Program.ServerSettings.Paths.ActualModelRoot, folder, weights.FileName))))
+            EnsureWeights(g, weights);
+            string snapRefNode;
+            if (mix)
             {
-                g.DownloadModel(weights.FileName, Utilities.CombinePathWithAbsolute(Program.ServerSettings.Paths.ActualModelRoot, loraFolders[0], weights.FileName), weights.Url, weights.Hash);
+                // SnapRef (Mix): the first images are the character, up to two after them the style; a side of strength 0 is left out by the node
+                JObject mixInputs = new()
+                {
+                    ["model"] = g.CurrentModel.Path,
+                    ["clip"] = g.CurrentTextEnc.Path,
+                    ["vae"] = g.CurrentVae.Path,
+                    ["adapter"] = weights.FileName,
+                    ["character_mode"] = g.UserInput.Get(MixCharacterMode, "char") == "cs" ? "Character & Style" : "Character",
+                    ["character_strength"] = strength,
+                    ["style_strength"] = styleStrength,
+                    ["fidelity"] = g.UserInput.Get(Fidelity, 1)
+                };
+                string[] sockets = characterImages == 2 ? ["character", "character_2", "style", "style_2"] : ["character", "style", "style_2"];
+                for (int i = 0; i < Math.Min(references.Count, sockets.Length); i++)
+                {
+                    // Not resized to the generation size, the node does its own aspect-preserving shrink
+                    mixInputs[sockets[i]] = g.LoadImage(references[i], "${promptimages." + i + "}", false).Path;
+                }
+                snapRefNode = g.CreateNode("SnapRefMixSockets", mixInputs);
+                g.CurrentModel = g.CurrentModel.WithPath([snapRefNode, 0]);
+                return;
             }
             JObject inputs = new()
             {
@@ -129,8 +232,95 @@ public class SnapRefExtension : Extension
                 inputs[i == 0 ? "image" : $"image_{i + 1}"] = referenceImage.Path;
                 inputs[$"weight_{i + 1}"] = strength;
             }
-            string snapRefNode = g.CreateNode("SnapRef", inputs);
+            snapRefNode = g.CreateNode("SnapRef", inputs);
             g.CurrentModel = g.CurrentModel.WithPath([snapRefNode, 0]);
         }, -9.5);
+    }
+
+    /// <summary>The generator's view of the input without the prompt images, which SnapRef consumes. The original input still has to fill '${promptimages.0}' tags and the metadata.</summary>
+    public static void HidePromptImages(WorkflowGenerator g)
+    {
+        T2IParamInput withoutPromptImages = g.UserInput.Clone();
+        withoutPromptImages.ExtraMeta = g.UserInput.ExtraMeta;
+        withoutPromptImages.ParamsQueried = g.UserInput.ParamsQueried;
+        withoutPromptImages.Remove(T2IParamTypes.PromptImages);
+        g.UserInput = withoutPromptImages;
+    }
+
+    /// <summary>Downloads <paramref name="weights"/> into the first LoRA folder unless a LoRA folder has them.</summary>
+    public static void EnsureWeights(WorkflowGenerator g, SnapRefWeights weights)
+    {
+        string[] loraFolders = Program.ServerSettings.Paths.SDLoraFolder.Split(';');
+        if (!loraFolders.Any(folder => File.Exists(Utilities.CombinePathWithAbsolute(Program.ServerSettings.Paths.ActualModelRoot, folder, weights.FileName))))
+        {
+            g.DownloadModel(weights.FileName, Utilities.CombinePathWithAbsolute(Program.ServerSettings.Paths.ActualModelRoot, loraFolders[0], weights.FileName), weights.Url, weights.Hash);
+        }
+    }
+
+    /// <summary>SnapRef Moss: the SnapRef Moss (Advanced) node on the MOSS Image model, with up to <see cref="MaxMossReferences"/> prompt images, each with its transparency as the mask.</summary>
+    public static void AddMoss(WorkflowGenerator g, SnapRefWeights weights, List<Image> references)
+    {
+        if (!g.Features.Contains(MossFeatureID))
+        {
+            throw new SwarmUserErrorException("SnapRef Moss needs the SnapRef Moss (Advanced) node, which this backend doesn't have. Update the SnapRef extension (or the backend).");
+        }
+        if (g.UserInput.Get(SkipLayer, true) && !g.Features.Contains(SkipLayerFeatureID))
+        {
+            throw new SwarmUserErrorException("SnapRef Skip Layer Guidance needs ComfyUI's SkipLayerGuidanceDiTSimple node, which this backend doesn't have. Update the backend, or turn SnapRef Skip Layer Guidance off.");
+        }
+        if (g.UserInput.Get(Mode, "cs") != "cs")
+        {
+            throw new SwarmUserErrorException("SnapRef Moss has one mode: it takes the character from the pictures. Set SnapRef Mode to 'Character & Style'.");
+        }
+        if (g.UserInput.Get(RefCaption, "") != "" || g.UserInput.Get(RefMegapixels, 1) != 1)
+        {
+            throw new SwarmUserErrorException("SnapRef Caption and SnapRef Megapixels are Anima's: SnapRef Moss reads every picture at up to 0.5 megapixels, with no caption. Clear the caption and set Megapixels to 1.");
+        }
+        string background = g.UserInput.Get(Background, "auto");
+        HidePromptImages(g);
+        double strength = g.UserInput.Get(Strength, 1);
+        if (strength <= 0)
+        {
+            return;
+        }
+        EnsureWeights(g, weights);
+        string isnetis = Utilities.CombinePathWithAbsolute(Program.ServerSettings.Paths.ActualModelRoot, "background_removal", IsnetisFile);
+        if (background != "keep" && !File.Exists(isnetis))
+        {
+            g.DownloadModel(IsnetisFile, isnetis, IsnetisUrl, IsnetisHash);
+        }
+        JObject inputs = new()
+        {
+            ["model"] = g.CurrentModel.Path,
+            ["vae"] = g.CurrentVae.Path,
+            // the node finds its weights in the LoRA folder under this name
+            ["adapter"] = $"loras/{weights.FileName}",
+            ["strength"] = strength,
+            ["fidelity"] = g.UserInput.Get(Fidelity, 1),
+            ["background"] = background
+        };
+        for (int i = 0; i < Math.Min(references.Count, MaxMossReferences); i++)
+        {
+            // Not resized to the generation size, the node fits each picture to 0.5 megapixels itself; output 1 is the picture's transparency as Load Image's mask
+            WGNodeData referenceImage = g.LoadImage(references[i], "${promptimages." + i + "}", false);
+            inputs[$"image_{i + 1}"] = referenceImage.Path;
+            inputs[$"mask_{i + 1}"] = new JArray(referenceImage.Path[0], 1);
+            inputs[$"weight_{i + 1}"] = 1.0;
+        }
+        string node = g.CreateNode("SnapRefMossAdvanced", inputs);
+        g.CurrentModel = g.CurrentModel.WithPath([node, 0]);
+        if (g.UserInput.Get(SkipLayer, true))
+        {
+            // the negative pass without block 22 on every step, as upstream's workflows sample with it
+            string slg = g.CreateNode("SkipLayerGuidanceDiTSimple", new JObject()
+            {
+                ["model"] = g.CurrentModel.Path,
+                ["double_layers"] = "",
+                ["single_layers"] = MossSkipLayers,
+                ["start_percent"] = 0.0,
+                ["end_percent"] = 1.0
+            });
+            g.CurrentModel = g.CurrentModel.WithPath([slg, 0]);
+        }
     }
 }
