@@ -63,8 +63,8 @@ them again.
 
 - The copies are shrunk to the size SnapRef reads them at anyway (the **SnapRef Megapixels** size; 1 megapixel in Mix,
   0.5 with MOSS Image) and saved as JPEG, or as PNG for MOSS Image pictures with transparency. That adds roughly
-  100-400 KB per reference to every image.
-- It needs the PNG image format. JPG and WEBP keep metadata in EXIF, which is too small, so generation stops with an error.
+  100-400 KB per reference to every image, twice that in WEBP, which stores metadata as UTF-16.
+- It works with the PNG and WEBP image formats. JPG metadata holds at most 64 KB, so with JPG generation stops with an error.
 - Reuse replaces whatever is in the prompt box with the saved references.
 - If you turned off the **Save Files** user setting, Swarm gives you images without any metadata, so the download
   button saves a file with no references (and no prompt or settings either). To keep images off disk and still get

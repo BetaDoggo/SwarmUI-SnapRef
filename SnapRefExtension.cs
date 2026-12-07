@@ -121,7 +121,7 @@ public class SnapRefExtension : Extension
         RefCaption = T2IParamTypes.Register<string>(new("SnapRef Caption", "[SnapRef]\nOptional appearance tags of the picture (gender, solo, hair, eyes, outfit), with no name or artist.\nEmpty works. Not available in Mix mode.",
             "", IgnoreIf: "", Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 6, IsAdvanced: true
             ));
-        EmbedReferences = T2IParamTypes.Register<bool>(new("SnapRef Embed References", "[SnapRef]\nSaves copies of the reference images in the metadata of every generated image, so 'Reuse Parameters' puts them back in the prompt box.\nThe copies are shrunk to the size SnapRef reads them at anyway (SnapRef Megapixels; 1 megapixel in Mix, 0.5 with MOSS Image), and saved as JPEG (PNG for MOSS Image pictures with transparency).\nEach image gets bigger, by roughly 100-400 KB per reference.\nNeeds the PNG image format: JPG and WEBP keep metadata in EXIF, which is too small.\nIf the 'Save Files' user setting is off, downloaded images have no metadata at all, so nothing is embedded in them. Use the 'Do Not Save' parameter with 'Reformat Transient Images' on instead.",
+        EmbedReferences = T2IParamTypes.Register<bool>(new("SnapRef Embed References", "[SnapRef]\nSaves copies of the reference images in the metadata of every generated image, so 'Reuse Parameters' puts them back in the prompt box.\nThe copies are shrunk to the size SnapRef reads them at anyway (SnapRef Megapixels; 1 megapixel in Mix, 0.5 with MOSS Image), and saved as JPEG (PNG for MOSS Image pictures with transparency).\nEach image gets bigger, by roughly 100-400 KB per reference (twice that in WEBP, which stores metadata as UTF-16).\nWorks with the PNG and WEBP image formats. Not with JPG: its metadata holds at most 64 KB, so the references wouldn't fit.\nIf the 'Save Files' user setting is off, downloaded images have no metadata at all, so nothing is embedded in them. Use the 'Do Not Save' parameter with 'Reformat Transient Images' on instead.",
             "false", IgnoreIf: "false", Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 7, IsAdvanced: true
             ));
         // -9.5 is after the model loader (LoRAs included), and before the steps that would otherwise act on the prompt images (-7)
@@ -344,9 +344,10 @@ public class SnapRefExtension : Extension
             return;
         }
         string format = g.UserInput.Get(T2IParamTypes.ImageFormat, g.UserInput.SourceSession?.User?.Settings?.FileFormat?.ImageFormat ?? "PNG");
-        if (format != "PNG")
+        // JPEG keeps metadata in one EXIF segment of at most 64 KB, and ImageMagick silently drops a profile that doesn't fit; PNG text chunks and WEBP's EXIF chunk have no such limit
+        if (format.StartsWith("JPG"))
         {
-            throw new SwarmUserErrorException($"SnapRef Embed References needs the PNG image format, but the format is '{format}'. Switch to PNG, or turn embedding off");
+            throw new SwarmUserErrorException($"SnapRef Embed References can't save the references in JPG images, whose metadata holds at most 64 KB. Switch the image format to PNG or WEBP, or turn embedding off");
         }
         g.UserInput.ExtraMeta[EmbeddedReferencesKey] = references.Take(count).Select(img => ShrinkForEmbedding(img, megapixels, keepAlpha)).ToList();
     }
