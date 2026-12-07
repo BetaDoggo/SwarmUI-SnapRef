@@ -1,4 +1,5 @@
 using FreneticUtilities.FreneticExtensions;
+using ImageMagick;
 using Newtonsoft.Json.Linq;
 using SwarmUI.Builtin_ComfyUIBackend;
 using SwarmUI.Core;
@@ -59,7 +60,12 @@ public class SnapRefExtension : Extension
 
     public static T2IRegisteredParam<bool> SkipLayer;
 
+    public static T2IRegisteredParam<bool> EmbedReferences;
+
     public static T2IParamGroup SnapRefGroup;
+
+    /// <summary>Key in the image metadata's extra data that holds the embedded references, as a list of JPEG data URLs. Read back by Assets/snapref.js.</summary>
+    public const string EmbeddedReferencesKey = "snapref_references";
 
     public override void OnPreInit()
     {
@@ -114,6 +120,9 @@ public class SnapRefExtension : Extension
             ));
         RefCaption = T2IParamTypes.Register<string>(new("SnapRef Caption", "[SnapRef]\nOptional appearance tags of the picture (gender, solo, hair, eyes, outfit), with no name or artist.\nEmpty works. Not available in Mix mode.",
             "", IgnoreIf: "", Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 6, IsAdvanced: true
+            ));
+        EmbedReferences = T2IParamTypes.Register<bool>(new("SnapRef Embed References", "[SnapRef]\nSaves copies of the reference images in the metadata of every generated image, so 'Reuse Parameters' puts them back in the prompt box.\nThe copies are shrunk to the size SnapRef reads them at anyway (SnapRef Megapixels; 1 megapixel in Mix, 0.5 with MOSS Image), and saved as JPEG (PNG for MOSS Image pictures with transparency).\nEach image gets bigger, by roughly 100-400 KB per reference.\nNeeds the PNG image format: JPG and WEBP keep metadata in EXIF, which is too small.\nIf the 'Save Files' user setting is off, downloaded images have no metadata at all, so nothing is embedded in them. Use the 'Do Not Save' parameter with 'Reformat Transient Images' on instead.",
+            "false", IgnoreIf: "false", Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 7, IsAdvanced: true
             ));
         // -9.5 is after the model loader (LoRAs included), and before the steps that would otherwise act on the prompt images (-7)
         WorkflowGenerator.AddStep(g =>
@@ -180,6 +189,7 @@ public class SnapRefExtension : Extension
                     throw new SwarmUserErrorException("SnapRef Caption and SnapRef Megapixels don't apply in Mix mode, which reads every image at 1 megapixel with no caption. Clear the caption and set Megapixels to 1.");
                 }
             }
+            EmbedForReuse(g, references, mix ? 1 : g.UserInput.Get(RefMegapixels, 1), mix ? (characterImages == 2 ? 4 : 3) : MaxReferences, false);
             HidePromptImages(g);
             double strength = g.UserInput.Get(Strength, 1);
             double styleStrength = g.UserInput.Get(StyleStrength, 1);
@@ -277,6 +287,7 @@ public class SnapRefExtension : Extension
             throw new SwarmUserErrorException("SnapRef Caption and SnapRef Megapixels are Anima's: SnapRef Moss reads every picture at up to 0.5 megapixels, with no caption. Clear the caption and set Megapixels to 1.");
         }
         string background = g.UserInput.Get(Background, "auto");
+        EmbedForReuse(g, references, 0.5, MaxMossReferences, true);
         HidePromptImages(g);
         double strength = g.UserInput.Get(Strength, 1);
         if (strength <= 0)
@@ -322,5 +333,43 @@ public class SnapRefExtension : Extension
             });
             g.CurrentModel = g.CurrentModel.WithPath([slg, 0]);
         }
+    }
+
+    /// <summary>With SnapRef Embed References on, puts shrunk copies of the first <paramref name="count"/> references in the image metadata, for Assets/snapref.js to bring back on 'Reuse Parameters'.
+    /// <paramref name="keepAlpha"/> keeps transparency (as PNG), which SnapRef Moss reads as the character's mask.</summary>
+    public static void EmbedForReuse(WorkflowGenerator g, List<Image> references, double megapixels, int count, bool keepAlpha)
+    {
+        if (!g.UserInput.Get(EmbedReferences, false))
+        {
+            return;
+        }
+        string format = g.UserInput.Get(T2IParamTypes.ImageFormat, g.UserInput.SourceSession?.User?.Settings?.FileFormat?.ImageFormat ?? "PNG");
+        if (format != "PNG")
+        {
+            throw new SwarmUserErrorException($"SnapRef Embed References needs the PNG image format, but the format is '{format}'. Switch to PNG, or turn embedding off");
+        }
+        g.UserInput.ExtraMeta[EmbeddedReferencesKey] = references.Take(count).Select(img => ShrinkForEmbedding(img, megapixels, keepAlpha)).ToList();
+    }
+
+    /// <summary>Returns a data URL of the image, shrunk the way the SnapRef node shrinks a reference (to the megapixel area, aspect kept, sides floored to multiples of 16, never enlarged).
+    /// Being already that size, the copy is used as is when it comes back as a reference. JPEG, or PNG when <paramref name="keepAlpha"/> and the image has transparency.</summary>
+    public static string ShrinkForEmbedding(ImageFile image, double megapixels, bool keepAlpha = false)
+    {
+        using IMagickImage<ushort> img = image.ToMagick.Clone();
+        double scale = Math.Min(1.0, Math.Sqrt(megapixels * 1024 * 1024 / ((double)img.Width * img.Height)));
+        uint width = (uint)Math.Max(16, (int)(img.Width * scale) / 16 * 16);
+        uint height = (uint)Math.Max(16, (int)(img.Height * scale) / 16 * 16);
+        if (width != img.Width || height != img.Height)
+        {
+            img.Resize(new MagickGeometry(width, height) { IgnoreAspectRatio = true });
+        }
+        img.ResetPage();
+        img.Strip();
+        if (keepAlpha && img.HasAlpha)
+        {
+            return $"data:image/png;base64,{Convert.ToBase64String(ImageFile.MagickImageToPngBytes(img))}";
+        }
+        img.Quality = 90;
+        return $"data:image/jpeg;base64,{Convert.ToBase64String(img.ToByteArray(MagickFormat.Jpeg))}";
     }
 }

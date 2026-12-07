@@ -55,6 +55,22 @@ isnetis (`isnetis.onnx`, about 170 MB) is downloaded into the `background_remova
 
 SnapRef Moss needs the SnapRef Moss (Advanced) node: the bundled node has it, and so does the comfy-rust backend.
 
+### Saving the references with the image
+
+Turn on **SnapRef Embed References** (an advanced option, off by default) to save the references in each generated
+image's metadata. **Reuse Parameters** on that image then puts them back in the prompt box, so you don't have to find
+them again.
+
+- The copies are shrunk to the size SnapRef reads them at anyway (the **SnapRef Megapixels** size; 1 megapixel in Mix,
+  0.5 with MOSS Image) and saved as JPEG, or as PNG for MOSS Image pictures with transparency. That adds roughly
+  100-400 KB per reference to every image.
+- It needs the PNG image format. JPG and WEBP keep metadata in EXIF, which is too small, so generation stops with an error.
+- Reuse replaces whatever is in the prompt box with the saved references.
+- If you turned off the **Save Files** user setting, Swarm gives you images without any metadata, so the download
+  button saves a file with no references (and no prompt or settings either). To keep images off disk and still get
+  metadata, leave Save Files on, turn on **Reformat Transient Images** in the user settings, and use the **Do Not Save**
+  parameter instead.
+
 ## Network connections
 
 The only connections this extension makes are downloads from Hugging Face:
@@ -78,7 +94,7 @@ weights and its ComfyUI node are by [0ppxnhximxr](https://huggingface.co/0ppxnhx
 
 ## License
 
-- This extension (`SnapRefExtension.cs`, `SnapRef.csproj`, this README): Apache-2.0, see `LICENSE`.
+- This extension (`SnapRefExtension.cs`, `SnapRef.csproj`, `Assets/snapref.js`, this README): Apache-2.0, see `LICENSE`.
 - `comfy_node/snapref/`: copy of the SnapRef ComfyUI node (upstream commit `1d186917`, the one that adds Mix),
   Apache-2.0, see `comfy_node/snapref/LICENSE`. Modified in `__init__.py` so SnapRef (Advanced) takes up to five
   references (`image_4`, `image_5`, `weight_4`, `weight_5`); otherwise unchanged.

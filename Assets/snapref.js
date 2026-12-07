@@ -65,3 +65,44 @@ postParamBuildSteps.push(() => {
     }
     snapRefVisibility();
 });
+
+// SnapRef: brings back reference images embedded by 'SnapRef Embed References'.
+// They are stored as image data URLs (JPEG, or PNG when transparency matters) in sui_extra_data.snapref_references.
+(() => {
+    let snapRefKey = 'snapref_references';
+
+    function readSnapRefReferences(metadata) {
+        try {
+            let data = JSON.parse(interpretMetadata(metadata));
+            let refs = data && data.sui_extra_data ? data.sui_extra_data[snapRefKey] : null;
+            return Array.isArray(refs) ? refs.filter(ref => typeof ref == 'string' && ref.startsWith('data:image/')) : null;
+        }
+        catch (e) {
+            return null;
+        }
+    }
+
+    // 'Reuse Parameters': after the normal reuse, replace the prompt box images with the embedded references
+    let originalReuse = copy_current_image_params;
+    copy_current_image_params = function(...args) {
+        let refs = currentMetadataVal ? readSnapRefReferences(currentMetadataVal) : null;
+        let result = originalReuse.apply(this, args);
+        if (refs && refs.length > 0) {
+            clearPromptImages(false);
+            refs.forEach((ref, i) => imagePromptAddImageData(ref, ref.substring(5, ref.indexOf(';')), ref, `snapref_reference_${i + 1}.${ref.startsWith('data:image/png') ? 'png' : 'jpg'}`));
+        }
+        return result;
+    };
+
+    // Metadata view: show a count instead of the base64 data
+    let originalFormatEntries = getFormattedMetadataEntries;
+    getFormattedMetadataEntries = function(metadata, ...rest) {
+        let refs = metadata ? readSnapRefReferences(metadata) : null;
+        if (refs) {
+            let data = JSON.parse(interpretMetadata(metadata));
+            data.sui_extra_data[snapRefKey] = `${refs.length} embedded image${refs.length == 1 ? '' : 's'}`;
+            metadata = JSON.stringify(data);
+        }
+        return originalFormatEntries.call(this, metadata, ...rest);
+    };
+})();
