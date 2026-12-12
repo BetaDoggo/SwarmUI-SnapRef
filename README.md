@@ -20,17 +20,28 @@ Up to five prompt images are used, any more are ignored (four with MOSS Image).
 
 The **SnapRef Model** list says which model each set of weights is for: the Anima ones end in *(Anima)*, SnapRef Moss in *(MOSS Image)*. Picking weights for the wrong model gives an error that names the right ones.
 
+The default SnapRef Model is **v3 (Anima)**, the newest release (764 MB): retrained from scratch, with Style mode and Two Characters in the same file.
+
 There are some extra parameters you can play with which are fairly self explanatory, results vary.
 
-For two characters, stitch them side by side into one picture and prompt `2girls`.
+### Two characters
+
+Turn on **SnapRef Two Characters** (needs `v3`) to put two different characters in one image: the first prompt image is one character and the second the other, one image each. Keep the people tag (such as `2girls`) in the prompt and write the scene. With only one image, describe the other character in the prompt.
+
+- It works in *Character & Style* (what it was trained in), *Character* and *Mix*. It's hidden in Style mode, which takes no character from the images.
+- In Mix, the first two images are the two characters and up to two after them give the art style; SnapRef Mix Character Images is hidden while it is on.
+- More than two images is an error: several images of the same character work only with it off.
+- Upstream reads the two pictures one at a time and joins them; the adapter's 2-character branch is what keeps them apart, with no masks or regions.
+
+Without `v3`, you can still stitch two characters side by side into one picture and prompt `2girls`.
 
 ### Style mode
 
-Style mode needs the `v2s-pre1` model, a preview release. It takes only the art style of the prompt images, so describe the character and the scene in the prompt as you would without a reference. Several images should be in the same art style; they can show different characters. The character modes of `v2s-pre1` give the same results as `v2a`.
+Style mode needs `v3` or the `v2s-pre1` preview. It takes only the art style of the prompt images, so describe the character and the scene in the prompt as you would without a reference. Several images should be in the same art style; they can show different characters. The character modes of `v2s-pre1` give the same results as `v2a`.
 
 ### Mix mode
 
-Mix takes the character from one image and the art style from another in one generation. It is experimental upstream: the adapter was never trained on the combination. Its style images need `v2s-pre1`.
+Mix takes the character from one image and the art style from another in one generation. It is experimental upstream: the adapter was never trained on the combination. Its style images need `v3` or `v2s-pre1`.
 
 The first prompt image is the character and the next one or two are the style; write only the scene in the prompt. With **SnapRef Mix Character Images** (advanced) at 2, the first two images are two views of the same character and up to two after them are the style, so at most four images are used.
 
@@ -40,6 +51,8 @@ The first prompt image is the character and the next one or two are the style; w
 - Fidelity works as in the other modes. SnapRef Megapixels and SnapRef Caption don't apply: Mix reads every image at 1 megapixel with no caption, and refuses other values.
 
 Mix needs the SnapRef (Mix) node: the bundled node has it, and so does the comfy-rust backend. A remote ComfyUI with an older copy of the node gets an error asking to update it.
+
+The bundled node is the one from the [v3 repository](https://huggingface.co/0ppxnhximxr/snapref-v3), plus two more image inputs on SnapRef (Advanced). A remote ComfyUI needs that copy for Two Characters: an older node has no `two_characters` input, and ComfyUI drops inputs a node doesn't have without an error.
 
 ### MOSS Image
 
@@ -76,7 +89,7 @@ them again.
 The only connections this extension makes are downloads from Hugging Face:
 
 - the weights (`https://huggingface.co/0ppxnhximxr/<repo>/resolve/main/<file>.safetensors`, for example
-  `snapref-v2s/resolve/main/snapref_v2s_pre1.safetensors` or `SnapRef-Moss-PRE1/resolve/main/snapref_moss_v1_pre1.safetensors`),
+  `snapref-v3/resolve/main/snapref_v3.safetensors` or `SnapRef-Moss-PRE1/resolve/main/snapref_moss_v1_pre1.safetensors`),
   once per version, during the first generation with SnapRef enabled that needs that version;
 - isnetis (`https://huggingface.co/skytnt/anime-seg/resolve/main/isnetis.onnx`), once, during the first MOSS Image
   generation whose SnapRef Background isn't *Keep*.

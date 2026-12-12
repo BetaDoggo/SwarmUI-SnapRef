@@ -1,16 +1,20 @@
 // SnapRef: parameters that don't apply to the chosen model and mode are hidden, and not sent.
 // Mix-only parameters show while SnapRef Mode is Mix (Anima); SnapRef Background and Skip Layer Guidance only with the
-// MOSS Image weights, which have no modes, caption or megapixels.
+// MOSS Image weights, which have no modes, caption or megapixels. Two Characters is Anima's, outside Style mode; with it
+// on, the first two images are the characters, so Mix Character Images doesn't apply.
 const snapRefRules = [
-    { params: ['snaprefstylestrength', 'snaprefmixcharactermode', 'snaprefmixcharacterimages'], show: s => !s.moss && s.mode == 'mix' },
+    { params: ['snaprefstylestrength', 'snaprefmixcharactermode'], show: s => !s.moss && s.mode == 'mix' },
+    { params: ['snaprefmixcharacterimages'], show: s => !s.moss && s.mode == 'mix' && !s.two },
     { params: ['snaprefmode', 'snaprefcaption', 'snaprefmegapixels'], show: s => !s.moss },
+    { params: ['snapreftwocharacters'], show: s => !s.moss && s.mode != 'style' },
     { params: ['snaprefbackground', 'snaprefskiplayerguidance'], show: s => s.moss }
 ];
 
 function snapRefState() {
     let model = document.getElementById('input_snaprefmodel');
     let mode = document.getElementById('input_snaprefmode');
-    return { moss: !!model && `${getInputVal(model)}`.startsWith('moss'), mode: mode ? getInputVal(mode) : null };
+    let two = document.getElementById('input_snapreftwocharacters');
+    return { moss: !!model && `${getInputVal(model)}`.startsWith('moss'), mode: mode ? getInputVal(mode) : null, two: !!two && getInputVal(two) === true };
 }
 
 /** Each rule's parameter boxes, and whether they show. */
@@ -56,7 +60,7 @@ hideUnsupportableParams = function (...args) {
 };
 
 postParamBuildSteps.push(() => {
-    for (let id of ['snaprefmode', 'snaprefmodel']) {
+    for (let id of ['snaprefmode', 'snaprefmodel', 'snapreftwocharacters']) {
         let input = document.getElementById(`input_${id}`);
         if (input && !input.dataset.snaprefListener) {
             input.dataset.snaprefListener = 'true';

@@ -10,7 +10,7 @@ using System.IO;
 
 namespace BetaDoggo.Extensions.SnapRef;
 
-/// <summary>Adds the SnapRef reference adapters, for Anima (https://github.com/ArcAnima/SnapRef) and for MOSS Image (SnapRef Moss, https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1), with the prompt box images as the reference.</summary>
+/// <summary>Adds the SnapRef reference adapters, for Anima (https://github.com/ArcAnima/SnapRef, https://huggingface.co/0ppxnhximxr/snapref-v3) and for MOSS Image (SnapRef Moss, https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1), with the prompt box images as the reference.</summary>
 public class SnapRefExtension : Extension
 {
     public const string FeatureID = "snapref";
@@ -36,8 +36,8 @@ public class SnapRefExtension : Extension
     /// <summary>Most prompt images used as references: the bundled SnapRef (Advanced) node has inputs image to image_5.</summary>
     public const int MaxReferences = 5;
 
-    /// <summary>A downloadable set of SnapRef weights, shown as <paramref name="Label"/>. <paramref name="HasStyleMode"/> is true when the adapter carries the style branch that Style mode needs. <paramref name="Moss"/> marks SnapRef Moss, for MOSS Image; the others are for Anima.</summary>
-    public record class SnapRefWeights(string Repo, string FileName, string Hash, string Label, bool HasStyleMode = false, bool Moss = false)
+    /// <summary>A downloadable set of SnapRef weights, shown as <paramref name="Label"/>. <paramref name="HasStyleMode"/> is true when the adapter carries the style branch that Style mode needs, <paramref name="HasTwoCharacters"/> when it carries the 2-character branch that Two Characters needs. <paramref name="Moss"/> marks SnapRef Moss, for MOSS Image; the others are for Anima.</summary>
+    public record class SnapRefWeights(string Repo, string FileName, string Hash, string Label, bool HasStyleMode = false, bool Moss = false, bool HasTwoCharacters = false)
     {
         public string Url => $"https://huggingface.co/0ppxnhximxr/{Repo}/resolve/main/{FileName}";
     }
@@ -45,6 +45,7 @@ public class SnapRefExtension : Extension
     /// <summary>All known SnapRef weights, keyed by the value of <see cref="ModelVersion"/>. Hashes are from the SHA256SUMS file of each repo.</summary>
     public static Dictionary<string, SnapRefWeights> Weights = new()
     {
+        ["v3"] = new("snapref-v3", "snapref_v3.safetensors", "bb386052eb97e8339c26711c05d297fbd5e7e555dedf29ab2f01542b62bbc655", "v3 (Anima)", HasStyleMode: true, HasTwoCharacters: true),
         ["v2a"] = new("snapref-v2a", "snapref_v2a.safetensors", "8a22fc28d060447544eda283b36efe2dcdbad7422cbc0b8d42828d55a8a61ab4", "v2a (Anima)"),
         ["v1a"] = new("snapref-v1a", "snapref_v1a.safetensors", "0b8c6897845bb721c46977eae034a95492aa39cf22342b345f7e0315f4bd81fd", "v1a (Anima)"),
         ["v1b"] = new("snapref-v1b", "snapref_v1b.safetensors", "a64f273a51c2f1db3e484507d8d4e74e1c98f74e2f4810cd1a86293a89599fc3", "v1b (Anima)"),
@@ -58,7 +59,7 @@ public class SnapRefExtension : Extension
 
     public static T2IRegisteredParam<int> MixCharacterImages;
 
-    public static T2IRegisteredParam<bool> SkipLayer;
+    public static T2IRegisteredParam<bool> SkipLayer, TwoCharacters;
 
     public static T2IRegisteredParam<bool> EmbedReferences;
 
@@ -87,12 +88,15 @@ public class SnapRefExtension : Extension
         {
             Environment.SetEnvironmentVariable("SNAPREF_MOSS_ISNETIS", isnetis);
         }
-        SnapRefGroup = new("SnapRef", Toggles: true, Open: false, Description: "Reference adapter for Anima and MOSS Image: uses the images in the prompt box as the reference.\nIn the character modes, write only the scene in the prompt, and every image must show the same character.\nIn Style mode, write the character and the scene, and the images should share one art style.\nIn Mix mode, the first image gives the character and the next ones the art style; write only the scene.\nUp to 5 images are used (4 in Mix and with MOSS Image).");
-        ModelVersion = T2IParamTypes.Register<string>(new("SnapRef Model", "[SnapRef]\nWhich SnapRef weights to use, and the model they are for. Missing weights are downloaded automatically on first use.\n'v2a' is the newest Anima release, with a much stronger 'Character' mode.\n'v1b' has twice the LoRA rank of 'v1a'.\n'v2s-pre1' is a preview that adds Style mode; its character modes give the same results as 'v2a'.\n'Moss PRE1' is a preview for MOSS Image: up to 4 pictures of one character, with its background removed.",
-            "v2a", GetValues: _ => [.. Weights.Select(w => $"{w.Key}///{w.Value.Label}")], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 1, ChangeWeight: 2
+        SnapRefGroup = new("SnapRef", Toggles: true, Open: false, Description: "Reference adapter for Anima and MOSS Image: uses the images in the prompt box as the reference.\nIn the character modes, write only the scene in the prompt, and every image must show the same character.\nIn Style mode, write the character and the scene, and the images should share one art style.\nIn Mix mode, the first image gives the character and the next ones the art style; write only the scene.\nWith Two Characters on (v3), the first two images are two different characters.\nUp to 5 images are used (4 in Mix and with MOSS Image, 2 characters with Two Characters).");
+        ModelVersion = T2IParamTypes.Register<string>(new("SnapRef Model", "[SnapRef]\nWhich SnapRef weights to use, and the model they are for. Missing weights are downloaded automatically on first use.\n'v3' is the newest Anima release: retrained, with Style mode and Two Characters in one file (764 MB).\n'v2a' has a much stronger 'Character' mode than 'v1'.\n'v1b' has twice the LoRA rank of 'v1a'.\n'v2s-pre1' is a preview that adds Style mode; its character modes give the same results as 'v2a'.\n'Moss PRE1' is a preview for MOSS Image: up to 4 pictures of one character, with its background removed.",
+            "v3", GetValues: _ => [.. Weights.Select(w => $"{w.Key}///{w.Value.Label}")], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 1, ChangeWeight: 2
             ));
-        Mode = T2IParamTypes.Register<string>(new("SnapRef Mode", "[SnapRef]\n'Character & Style' takes the character and the art style from the picture.\n'Character' takes only the character, the style comes from the model and your prompt.\n'Style' takes only the art style; write the character in the prompt. Needs 'v2s-pre1'.\n'Mix' (experimental) takes the character from the first image and the art style from the next ones; write only the scene. Style images need 'v2s-pre1'.",
+        Mode = T2IParamTypes.Register<string>(new("SnapRef Mode", "[SnapRef]\n'Character & Style' takes the character and the art style from the picture.\n'Character' takes only the character, the style comes from the model and your prompt.\n'Style' takes only the art style; write the character in the prompt. Needs 'v3' or 'v2s-pre1'.\n'Mix' (experimental) takes the character from the first image and the art style from the next ones; write only the scene. Style images need 'v3' or 'v2s-pre1'.",
             "cs", GetValues: _ => ["cs///Character & Style", "char///Character", "style///Style", "mix///Mix"], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 2
+            ));
+        TwoCharacters = T2IParamTypes.Register<bool>(new("SnapRef Two Characters", "[SnapRef]\nThe first two images are two DIFFERENT characters, one image each (off: every image shows the same character). Needs 'v3'.\nWith one image, describe the other character in the prompt. Keep the people tag (such as 2girls) and write the scene.\nWorks in 'Character & Style' (as trained), 'Character' and 'Mix' (where the two images after them give the art style); not in Style mode.",
+            "false", IgnoreIf: "false", Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 2.5
             ));
         Strength = T2IParamTypes.Register<double>(new("SnapRef Strength", "[SnapRef]\nHow much the picture counts.\n1 is as trained, 0 is off, 2 is twice.\nIn Mix mode, how much the character images count.",
             "1", Min: 0, Max: 2, Step: 0.05, ViewType: ParamViewType.SLIDER, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3, Examples: ["0.5", "1", "1.5"]
@@ -103,7 +107,7 @@ public class SnapRefExtension : Extension
         MixCharacterMode = T2IParamTypes.Register<string>(new("SnapRef Mix Character Mode", "[SnapRef]\nMix mode only: how the character image is read.\n'Character' takes only the character, so the style images set the look (the most style).\n'Character & Style' also brings the character image's own look: the character stays closer to its image and takes less from the style images. Try it when the character drifts.",
             "char", GetValues: _ => ["char///Character", "cs///Character & Style"], Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3.2
             ));
-        MixCharacterImages = T2IParamTypes.Register<int>(new("SnapRef Mix Character Images", "[SnapRef]\nMix mode only: how many of the first prompt images show the character (two views of the same character, such as a portrait and a full body shot).\nUp to two of the images after them give the art style.",
+        MixCharacterImages = T2IParamTypes.Register<int>(new("SnapRef Mix Character Images", "[SnapRef]\nMix mode only: how many of the first prompt images show the character (two views of the same character, such as a portrait and a full body shot).\nUp to two of the images after them give the art style.\nWith SnapRef Two Characters on, the first two images are the two characters instead.",
             "1", Min: 1, Max: 2, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3.3, IsAdvanced: true
             ));
         Fidelity = T2IParamTypes.Register<double>(new("SnapRef Fidelity", "[SnapRef]\n1 keeps every detail of the picture, lower values follow the prompt more freely.\nValues below 1 are about 12% slower.",
@@ -170,10 +174,31 @@ public class SnapRefExtension : Extension
             string mode = g.UserInput.Get(Mode, "cs");
             if (mode == "style" && !weights.HasStyleMode)
             {
-                throw new SwarmUserErrorException($"SnapRef Style mode needs the 'v2s-pre1' model, '{version}' has no Style mode");
+                throw new SwarmUserErrorException($"SnapRef Style mode needs the 'v3' or 'v2s-pre1' model, '{version}' has no Style mode");
             }
             bool mix = mode == "mix";
+            bool twoCharacters = g.UserInput.Get(TwoCharacters, false);
             int characterImages = Math.Clamp(g.UserInput.Get(MixCharacterImages, 1), 1, 2);
+            if (twoCharacters)
+            {
+                if (!weights.HasTwoCharacters)
+                {
+                    throw new SwarmUserErrorException($"SnapRef Two Characters needs the 'v3' model, '{version}' has no 2-character branch");
+                }
+                if (mode == "style")
+                {
+                    throw new SwarmUserErrorException("SnapRef Two Characters reads characters, and Style mode takes none from the images. Turn Two Characters off, or pick another mode.");
+                }
+                if (mix && g.UserInput.TryGet(MixCharacterImages, out int setCharacterImages) && setCharacterImages != 2)
+                {
+                    throw new SwarmUserErrorException("SnapRef Mix Character Images doesn't apply with Two Characters, where the first two images are the two characters. Set it back to 2, or turn Two Characters off.");
+                }
+                if (!mix && references.Count > 2)
+                {
+                    throw new SwarmUserErrorException($"SnapRef Two Characters reads one image per character, two at most, but the prompt box has {references.Count}. Several images of the same character work only with Two Characters off.");
+                }
+                characterImages = 2;
+            }
             if (mix)
             {
                 if (!g.Features.Contains(MixFeatureID))
@@ -182,14 +207,14 @@ public class SnapRefExtension : Extension
                 }
                 if (references.Count > characterImages && g.UserInput.Get(StyleStrength, 1) > 0 && !weights.HasStyleMode)
                 {
-                    throw new SwarmUserErrorException($"SnapRef Mix mode's style images need the 'v2s-pre1' model, '{version}' has no Style mode");
+                    throw new SwarmUserErrorException($"SnapRef Mix mode's style images need the 'v3' or 'v2s-pre1' model, '{version}' has no Style mode");
                 }
                 if (g.UserInput.Get(RefCaption, "") != "" || g.UserInput.Get(RefMegapixels, 1) != 1)
                 {
                     throw new SwarmUserErrorException("SnapRef Caption and SnapRef Megapixels don't apply in Mix mode, which reads every image at 1 megapixel with no caption. Clear the caption and set Megapixels to 1.");
                 }
             }
-            EmbedForReuse(g, references, mix ? 1 : g.UserInput.Get(RefMegapixels, 1), mix ? (characterImages == 2 ? 4 : 3) : MaxReferences, false);
+            EmbedForReuse(g, references, mix ? 1 : g.UserInput.Get(RefMegapixels, 1), mix ? (characterImages == 2 ? 4 : 3) : twoCharacters ? 2 : MaxReferences, false);
             HidePromptImages(g);
             double strength = g.UserInput.Get(Strength, 1);
             double styleStrength = g.UserInput.Get(StyleStrength, 1);
@@ -201,7 +226,7 @@ public class SnapRefExtension : Extension
             string snapRefNode;
             if (mix)
             {
-                // SnapRef (Mix): the first images are the character, up to two after them the style; a side of strength 0 is left out by the node
+                // SnapRef (Mix): the first images are the character (with Two Characters, the two characters), up to two after them the style; a side of strength 0 is left out by the node
                 JObject mixInputs = new()
                 {
                     ["model"] = g.CurrentModel.Path,
@@ -213,6 +238,10 @@ public class SnapRefExtension : Extension
                     ["style_strength"] = styleStrength,
                     ["fidelity"] = g.UserInput.Get(Fidelity, 1)
                 };
+                if (twoCharacters)
+                {
+                    mixInputs["two_characters"] = true;
+                }
                 string[] sockets = characterImages == 2 ? ["character", "character_2", "style", "style_2"] : ["character", "style", "style_2"];
                 for (int i = 0; i < Math.Min(references.Count, sockets.Length); i++)
                 {
@@ -235,6 +264,10 @@ public class SnapRefExtension : Extension
                 ["ref_caption"] = g.UserInput.Get(RefCaption, ""),
                 ["fidelity"] = g.UserInput.Get(Fidelity, 1)
             };
+            if (twoCharacters)
+            {
+                inputs["two_characters"] = true;
+            }
             for (int i = 0; i < Math.Min(references.Count, MaxReferences); i++)
             {
                 // Not resized to the generation size, the node does its own aspect-preserving shrink
@@ -277,6 +310,10 @@ public class SnapRefExtension : Extension
         if (g.UserInput.Get(SkipLayer, true) && !g.Features.Contains(SkipLayerFeatureID))
         {
             throw new SwarmUserErrorException("SnapRef Skip Layer Guidance needs ComfyUI's SkipLayerGuidanceDiTSimple node, which this backend doesn't have. Update the backend, or turn SnapRef Skip Layer Guidance off.");
+        }
+        if (g.UserInput.Get(TwoCharacters, false))
+        {
+            throw new SwarmUserErrorException("SnapRef Two Characters is for Anima's 'v3': SnapRef Moss reads pictures of one character. Turn Two Characters off.");
         }
         if (g.UserInput.Get(Mode, "cs") != "cs")
         {
