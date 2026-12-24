@@ -1,20 +1,29 @@
 // SnapRef: parameters that don't apply to the chosen model and mode are hidden, and not sent.
-// Mix-only parameters show while SnapRef Mode is Mix (Anima); SnapRef Background and Skip Layer Guidance only with the
-// MOSS Image weights, which have no modes, caption or megapixels. Two Characters is Anima's, outside Style mode; with it
-// on, the first two images are the characters, so Mix Character Images doesn't apply.
+// The Mix parameters show while SnapRef Mode is Mix, with the weights that have modes: Anima's, and Moss v4's, where
+// Mix Character Mode and Mix Character Images set each picture's role (Style Strength is Anima's own: Moss v4 divides
+// Strength with Style Share instead). Moss v4 has Anima's modes; Moss PRE1 has one, so Mode is hidden with it, and
+// neither has a caption or megapixels. SnapRef Background and Skip Layer Guidance are MOSS Image's; a style read uses
+// the whole picture, so Background leaves in Style mode. Two Characters is outside Style mode; with it on, the first two
+// images are the characters, so Mix Character Images doesn't apply.
 const snapRefRules = [
-    { params: ['snaprefstylestrength', 'snaprefmixcharactermode'], show: s => !s.moss && s.mode == 'mix' },
-    { params: ['snaprefmixcharacterimages'], show: s => !s.moss && s.mode == 'mix' && !s.two },
-    { params: ['snaprefmode', 'snaprefcaption', 'snaprefmegapixels'], show: s => !s.moss },
-    { params: ['snapreftwocharacters'], show: s => !s.moss && s.mode != 'style' },
-    { params: ['snaprefbackground', 'snaprefskiplayerguidance'], show: s => s.moss }
+    { params: ['snaprefstylestrength'], show: s => !s.moss && s.mode == 'mix' },
+    { params: ['snaprefmixcharactermode'], show: s => s.modes && s.mode == 'mix' },
+    { params: ['snaprefmixcharacterimages'], show: s => s.modes && s.mode == 'mix' && !s.two },
+    { params: ['snaprefstyleshare'], show: s => s.v4 && (s.mode == 'cs' || s.mode == 'mix') },
+    { params: ['snaprefmode'], show: s => s.modes },
+    { params: ['snaprefcaption', 'snaprefmegapixels'], show: s => !s.moss },
+    { params: ['snapreftwocharacters'], show: s => s.modes && s.mode != 'style' },
+    { params: ['snaprefbackground'], show: s => s.moss && !(s.v4 && s.mode == 'style') },
+    { params: ['snaprefskiplayerguidance'], show: s => s.moss }
 ];
 
 function snapRefState() {
     let model = document.getElementById('input_snaprefmodel');
     let mode = document.getElementById('input_snaprefmode');
     let two = document.getElementById('input_snapreftwocharacters');
-    return { moss: !!model && `${getInputVal(model)}`.startsWith('moss'), mode: mode ? getInputVal(mode) : null, two: !!two && getInputVal(two) === true };
+    let version = model ? `${getInputVal(model)}` : '';
+    let moss = version.startsWith('moss'), v4 = version.startsWith('moss-v4');
+    return { moss, v4, modes: !moss || v4, mode: mode ? getInputVal(mode) : null, two: !!two && getInputVal(two) === true };
 }
 
 /** Each rule's parameter boxes, and whether they show. */
