@@ -1,15 +1,16 @@
 // SnapRef: parameters that don't apply to the chosen model and mode are hidden, and not sent.
 // The Mix parameters show while SnapRef Mode is Mix, with the weights that have modes: Anima's, and Moss v4's, where
-// Mix Character Mode and Mix Character Images set each picture's role (Style Strength is Anima's own: Moss v4 divides
-// Strength with Style Share instead). Moss v4 has Anima's modes; Moss PRE1 has one, so Mode is hidden with it, and
-// neither has a caption or megapixels. SnapRef Background and Skip Layer Guidance are MOSS Image's; a style read uses
-// the whole picture, so Background leaves in Style mode. Two Characters is outside Style mode; with it on, the first two
-// images are the characters, so Mix Character Images doesn't apply.
+// Mix Character Mode and Mix Character Images set each picture's role. Style Strength is Anima's own in Mix mode; with
+// Moss v4 it is the strength of the style read, next to Character Strength's, in 'Character & Style' and Mix mode.
+// Moss v4 has Anima's modes; Moss PRE1 has one, so Mode is hidden with it, and neither has a caption or megapixels. SnapRef
+// Background and Skip Layer Guidance are MOSS Image's; a style read uses the whole picture, so Background leaves in Style
+// mode. Two Characters is outside Style mode; with it on, the first two images are the characters, so Mix Character Images
+// doesn't apply.
 const snapRefRules = [
-    { params: ['snaprefstylestrength'], show: s => !s.moss && s.mode == 'mix' },
+    { params: ['snaprefstylestrength'], show: s => s.v4 ? (s.mode == 'cs' || s.mode == 'mix') : (!s.moss && s.mode == 'mix') },
     { params: ['snaprefmixcharactermode'], show: s => s.modes && s.mode == 'mix' },
     { params: ['snaprefmixcharacterimages'], show: s => s.modes && s.mode == 'mix' && !s.two },
-    { params: ['snaprefstyleshare'], show: s => s.v4 && (s.mode == 'cs' || s.mode == 'mix') },
+    { params: ['snaprefcharacterstrength'], show: s => s.v4 && (s.mode == 'cs' || s.mode == 'mix') },
     { params: ['snaprefmode'], show: s => s.modes },
     { params: ['snaprefcaption', 'snaprefmegapixels'], show: s => !s.moss },
     { params: ['snapreftwocharacters'], show: s => s.modes && s.mode != 'style' },

@@ -60,7 +60,7 @@ public class SnapRefExtension : Extension
 
     public static T2IRegisteredParam<string> ModelVersion, Mode, MixCharacterMode, RefCaption, Background;
 
-    public static T2IRegisteredParam<double> Strength, StyleStrength, StyleShare, Fidelity, RefMegapixels;
+    public static T2IRegisteredParam<double> Strength, StyleStrength, CharacterStrength, Fidelity, RefMegapixels;
 
     public static T2IRegisteredParam<int> MixCharacterImages;
 
@@ -111,13 +111,13 @@ public class SnapRefExtension : Extension
         TwoCharacters = T2IParamTypes.Register<bool>(new("SnapRef Two Characters", "[SnapRef]\nThe first two images are two DIFFERENT characters, one image each (off: every image shows the same character). Needs 'v3', or 'Moss v4' with MOSS Image.\nWith one image, describe the other character in the prompt. Keep the people tag (such as 2girls) and write the scene.\nWith Moss v4, every image is another character, up to four, and there have to be at least two.\nWorks in 'Character & Style' (as trained), 'Character' and 'Mix' (where the two images after them give the art style); not in Style mode.",
             "false", IgnoreIf: "false", Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 2.5
             ));
-        Strength = T2IParamTypes.Register<double>(new("SnapRef Strength", "[SnapRef]\nHow much the picture counts.\n1 is as trained, 0 is off, 2 is twice.\nIn Mix mode, how much the character images count.\nWith Moss v4 in 'Character & Style' and Mix mode, SnapRef Style Share divides it between the character and the style.",
+        Strength = T2IParamTypes.Register<double>(new("SnapRef Strength", "[SnapRef]\nHow much the picture counts.\n1 is as trained, 0 is off, 2 is twice.\nIn Mix mode, how much the character images count.\nWith Moss v4 in 'Character & Style' and Mix mode, SnapRef Character Strength and SnapRef Style Strength scale the character read and the style read.",
             "1", Min: 0, Max: 2, Step: 0.05, ViewType: ParamViewType.SLIDER, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3, Examples: ["0.5", "1", "1.5"]
             ));
-        StyleShare = T2IParamTypes.Register<double>(new("SnapRef Style Share", "[SnapRef]\nMOSS Image with 'Moss v4' only, in 'Character & Style' and Mix mode: how SnapRef Strength is divided between the character read and the style read, when the pictures give both.\n0 is all character (as 'Character' mode), 1 is all style, 0.5 (the default) half each.",
-            "0.5", Min: 0, Max: 1, Step: 0.05, ViewType: ParamViewType.SLIDER, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3.05, Examples: ["0.25", "0.5", "0.75"]
+        CharacterStrength = T2IParamTypes.Register<double>(new("SnapRef Character Strength", "[SnapRef]\nMOSS Image with 'Moss v4' only, in 'Character & Style' and Mix mode: how much the character read counts, on top of SnapRef Strength.\n1 is as trained, 0 takes no character from the pictures (as Style mode does), 2 is twice.\nThe style read has its own SnapRef Style Strength. Keep this at 1 and lower that one for a lighter touch.",
+            "1", Min: 0, Max: 2, Step: 0.05, ViewType: ParamViewType.SLIDER, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3.05, Examples: ["0.5", "1", "1.5"]
             ));
-        StyleStrength = T2IParamTypes.Register<double>(new("SnapRef Style Strength", "[SnapRef]\nMix mode only: how much the style images count.\n1 is as trained, 0 leaves them out, 2 is twice.",
+        StyleStrength = T2IParamTypes.Register<double>(new("SnapRef Style Strength", "[SnapRef]\nHow much the style counts.\nIn Mix mode, the style images; with 'Moss v4' also in 'Character & Style' mode, where it is the style read, on top of SnapRef Strength.\n1 is as trained, 0 leaves the style out, 2 is twice.",
             "1", Min: 0, Max: 2, Step: 0.05, ViewType: ParamViewType.SLIDER, Group: SnapRefGroup, FeatureFlag: FeatureID, OrderPriority: 3.1, Examples: ["0.5", "1", "1.5"]
             ));
         MixCharacterMode = T2IParamTypes.Register<string>(new("SnapRef Mix Character Mode", "[SnapRef]\nMix mode only: how the character image is read.\n'Character' takes only the character, so the style images set the look (the most style).\n'Character & Style' also brings the character image's own look: the character stays closer to its image and takes less from the style images. Try it when the character drifts.",
@@ -411,7 +411,10 @@ public class SnapRefExtension : Extension
             inputs["mode"] = mode switch { "char" => "Character", "style" => "Style", "mix" => "Mix", _ => "Character & Style" };
             if (mode == "cs" || mode == "mix")
             {
-                inputs["style_share"] = g.UserInput.Get(StyleShare, 0.5);
+                // from node 4.1 the character read and the style read have a strength each; a style_share of 0 or more would override both
+                inputs["style_share"] = -1;
+                inputs["character_strength"] = g.UserInput.Get(CharacterStrength, 1);
+                inputs["style_strength"] = g.UserInput.Get(StyleStrength, 1);
             }
             if (mode == "mix")
             {
