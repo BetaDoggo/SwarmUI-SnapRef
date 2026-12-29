@@ -8,7 +8,7 @@ It also runs [SnapRef Moss](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-v4),
 
 Just clone it into your extensions folder. The node is included, and the selected model will be downloaded on the first generation.
 
-Remote comfyui installs will require manually moving the included nodes (`comfy_node/snapref`, and `comfy_node/snapref_moss` for MOSS Image) into that installation's custom node folder. `comfy_node/snapref_moss` is version 4.1.0: if that installation already has the SnapRef Moss node, replace it rather than putting this one next to it.
+Remote comfyui installs will require manually moving the included nodes (`comfy_node/snapref`, and `comfy_node/snapref_moss` for MOSS Image) into that installation's custom node folder. `comfy_node/snapref_moss` is version 4.1.0 with changes of our own: if that installation already has the SnapRef Moss node, replace it rather than putting this one next to it.
 
 ## Use
 
@@ -16,7 +16,7 @@ Remote comfyui installs will require manually moving the included nodes (`comfy_
 2. Enable the **SnapRef** group.
 3. Prompt the model like normal. The snapref repo has some guidelines, but regular prompts should be enough. You don't need to specify character details unless you're trying to change them. Results and flexibility tend to vary with the input image.
 
-Up to five prompt images are used, any more are ignored (four with MOSS Image).
+Up to five prompt images are used, any more are ignored (four with MOSS Image). With no image in the prompt box, SnapRef does nothing and the image is generated as if the group were off, so you can leave it on.
 
 The **SnapRef Model** list says which model each set of weights is for: the Anima ones end in *(Anima)*, SnapRef Moss in *(MOSS Image)*. Picking weights for the wrong model gives an error that names the right ones.
 
@@ -84,15 +84,40 @@ isnetis (`isnetis.onnx`, about 170 MB) is downloaded into the `background_remova
 
 SnapRef Moss needs the SnapRef Moss (Advanced) node: the bundled node has it, and so does the comfy-rust backend. **Moss v4** needs version 4 of that node, and the bundled one is 4.1.0. On a backend whose node is older, Moss v4 is refused with an error that says to update: an older node loads the v4 weights without a complaint, as one character branch, and would quietly give poor results.
 
-### Low VRAM
+### Speed and memory
 
-Both bundled nodes keep two things on the GPU that ComfyUI's memory management doesn't know about: the adapter's matrices and the references' keys and values (with Anima, about 0.9 GB per 1 megapixel reference). Upstream keeps them there during sampling, which is right while the model fits in VRAM. It stops working when ComfyUI has to offload the model (`--lowvram`, `--novram`, or a model too large for the card), because ComfyUI has then counted on nearly all of the VRAM for the layer that runs next. A GPU without bf16 makes it worse for MOSS Image: ComfyUI computes in float32 there, which doubles both. On a 6 GB card with the int8 MOSS Image, `Moss v4 FP8` in *Character & Style* ran out of memory at the first step with about 5 GB held by the node, while the same model without SnapRef ran fine.
+The bundled nodes give the same pictures as upstream's where nothing below says otherwise, but differ in how they get
+there. Upstream's own node code hasn't changed since the copies were taken (checked 2026-12-29).
 
-The bundled nodes follow ComfyUI, then. When ComfyUI streams the model's weights to the GPU one layer at a time (it marks that on the model), the node streams the same way: the matrices and the keys and values stay on the CPU, and each block's share is copied up when the block runs. Nothing changes when the model is loaded normally. On that 6 GB card the same MOSS Image generation then peaks at 3.5 GB. Each node says so in ComfyUI's log.
+**Strength, Style Strength and Fidelity** no longer leave the attention ComfyUI was told to use. Upstream switches to
+PyTorch's attention, run once per picture, as soon as one of them isn't 1.
 
-- It is slower: every block copies its share from the CPU at every step.
-- SnapRef Moss's first step is still the high point, because ComfyUI's own buffer for every token of a reference picture has to fit: 2 GB for 0.5 megapixels in float32, half that in bf16.
-- The Anima node also has upstream's own memory handling: it drops its reference-side weights after encoding, and frees or parks what it holds when ComfyUI asks for memory.
+- With Comfy Kitchen's int8 attention (`--use-ck-attention`) they go in as a bias per key, in the same single call. On an
+  RTX 2060 one attention takes 15 ms rather than 40, and an 8-step 768x768 image at Strength 0.7 takes 4.9 s rather than
+  6.8 (4.6 at Strength 1). The same seed gives slightly different details than before, because it now has that
+  attention's rounding, as Strength 1 always had. SnapRef Moss reads its pictures through it too.
+- With Sage Attention (`--use-sage-attention`) the Anima node uses Sage's own log-sum-exp, as suggested in upstream's
+  issue 8, and falls back to PyTorch's if that Sage can't give it. This hasn't been run.
+- With PyTorch's attention nothing changes: the Anima node's images are identical.
+
+**Low VRAM.** Both nodes hold the references' keys and values (about 0.9 GB per 1 megapixel reference with Anima, 1 GB per
+0.5 megapixels with MOSS Image), which ComfyUI's memory management doesn't know about and can't move out.
+
+- With ComfyUI's dynamic VRAM, its default now, they wait on the CPU when they don't fit beside the model and take more than a
+  quarter of the VRAM. Each block's share is then copied up when the block runs.
+- Where ComfyUI itself streams the model a layer at a time (`--novram`, or a model too large for the card without dynamic
+  VRAM), the adapter's matrices wait there too.
+- Each node says so in ComfyUI's log. It is slower than having the room, as every block copies its share at every step.
+- SnapRef Moss also keeps its matrices, keys and values in bf16 where ComfyUI computes in float32 (a GPU without bf16),
+  drops the reading side after encoding, encodes pictures one buffer at a time, and leaves the VRAM to the VAE after each
+  run. Much of this follows upstream's open pull request 11.
+
+On a 6 GB RTX 2060 with the int8 MOSS Image and `Moss v4 FP8` at 768x768, two pictures, and one picture in *Character & Style*,
+ran out of memory before; both now run, as do two pictures in *Character & Style* with Fidelity below 1. ComfyUI's own
+buffer for one whole picture still has to fit while it is encoded: 2 GB for 0.5 megapixels in float32, half that in bf16.
+
+**Anima-3.8B** (52 blocks) is recognised, as Anima-2.9B is: the adapter goes on the original blocks, as in upstream's open
+pull request 15. Only the block mapping was checked here, not images.
 
 ### Saving the references with the image
 
@@ -138,13 +163,13 @@ weights and its ComfyUI node are by [0ppxnhximxr](https://huggingface.co/0ppxnhx
 - This extension (`SnapRefExtension.cs`, `SnapRef.csproj`, `Assets/snapref.js`, this README): Apache-2.0, see `LICENSE`.
 - `comfy_node/snapref/`: copy of the SnapRef ComfyUI node (upstream commit `9a4dbf2`: the v3 node with upstream's memory
   and speed changes), Apache-2.0, see `comfy_node/snapref/LICENSE`. Modified in `__init__.py` so SnapRef (Advanced) takes
-  up to five references (`image_4`, `image_5`, `weight_4`, `weight_5`), and in `__init__.py` and `mix.py` to follow ComfyUI's
-  VRAM offloading, see [Low VRAM](#low-vram); otherwise unchanged.
+  up to five references (`image_4`, `image_5`, `weight_4`, `weight_5`), and in `__init__.py`, `mix.py` and `mix_attention.py`
+  as [Speed and memory](#speed-and-memory) says; otherwise unchanged.
 - `comfy_node/snapref_moss/`: copy of the SnapRef Moss ComfyUI node, version 4.1.0 (commit `9a4dbf2` of the SnapRef
   repository, `comfyui_nodes/snapref_moss`), Apache-2.0, see `comfy_node/snapref_moss/LICENSE`. It reads the PRE1 weights
   too. Its README, tests, tools and example workflows are left out. The node ZIP in the SnapRef-Moss-v4 repository is the
-  same version. Modified in `core/lora.py`, `core/adapter.py` and `core/runtime.py` to follow ComfyUI's VRAM offloading,
-  see [Low VRAM](#low-vram); otherwise unchanged.
+  same version. Modified in `core/attn.py`, `core/lora.py`, `core/adapter.py` and `core/runtime.py` as
+  [Speed and memory](#speed-and-memory) says; its version is marked `4.1.0+swarm.1`. Otherwise unchanged.
 - SnapRef Moss weights: Apache-2.0, see the model cards ([v4](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-v4),
   [PRE1](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1)).
 - SnapRef weights: a derivative of the CircleStone Model under the CircleStone Labs Non-Commercial License v1.2.

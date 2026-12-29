@@ -151,6 +151,11 @@ public class SnapRefExtension : Extension
             {
                 return;
             }
+            if (!g.UserInput.TryGet(T2IParamTypes.PromptImages, out List<Image> references) || references.Count == 0)
+            {
+                // No reference: the group can stay on, and the image is generated without SnapRef
+                return;
+            }
             if (!g.Features.Contains(FeatureID))
             {
                 throw new SwarmUserErrorException("SnapRef parameters specified, but the SnapRef node isn't available on this backend");
@@ -169,10 +174,6 @@ public class SnapRefExtension : Extension
             else if (!g.IsAnima())
             {
                 throw new SwarmUserErrorException(g.IsMossImage() ? "This SnapRef model is for Anima. For MOSS Image, pick one of the Moss SnapRef models." : "SnapRef only works with Anima and MOSS Image models");
-            }
-            if (!g.UserInput.TryGet(T2IParamTypes.PromptImages, out List<Image> references) || references.Count == 0)
-            {
-                throw new SwarmUserErrorException("SnapRef is enabled, but there is no image in the prompt box to use as the reference");
             }
             if (weights.Moss)
             {
