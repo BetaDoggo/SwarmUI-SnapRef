@@ -18,7 +18,7 @@ Remote comfyui installs will require manually moving the included nodes (`comfy_
 
 Up to five prompt images are used, any more are ignored (four with MOSS Image). With no image in the prompt box, SnapRef does nothing and the image is generated as if the group were off, so you can leave it on.
 
-The **SnapRef Model** list says which model each set of weights is for: the Anima ones end in *(Anima)*, SnapRef Moss in *(MOSS Image)*. Picking weights for the wrong model gives an error that names the right ones.
+The **SnapRef Model** list says which model each set of weights is for: the Anima ones end in *(Anima)*, SnapRef Moss in *(MOSS Image)*. SnapRef does nothing when the weights aren't for the chosen model, or the model is neither: the image is generated without it, and SwarmUI's log says so when only the weights are wrong. Settings that are only for the other model are ignored too.
 
 The default SnapRef Model is **v3 (Anima)**, the newest release (764 MB): retrained from scratch, with Style mode and Two Characters in the same file.
 

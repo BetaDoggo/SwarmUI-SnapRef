@@ -156,38 +156,30 @@ public class SnapRefExtension : Extension
                 // No reference: the group can stay on, and the image is generated without SnapRef
                 return;
             }
-            if (!g.Features.Contains(FeatureID))
+            if (!g.IsAnima() && !g.IsMossImage())
             {
-                throw new SwarmUserErrorException("SnapRef parameters specified, but the SnapRef node isn't available on this backend");
+                // Another model: the group can stay on, and the prompt images do what they do without SnapRef
+                return;
             }
             if (!Weights.TryGetValue(version, out SnapRefWeights weights))
             {
                 throw new SwarmUserErrorException($"Unknown SnapRef model '{version}'");
             }
-            if (weights.Moss)
+            if (weights.Moss != g.IsMossImage())
             {
-                if (!g.IsMossImage())
-                {
-                    throw new SwarmUserErrorException($"SnapRef '{weights.Label}' only works with MOSS Image models. For Anima, pick one of the Anima SnapRef models.");
-                }
+                Logs.Info($"SnapRef is left out: '{weights.Label}' isn't for the chosen model. To use SnapRef, pick a SnapRef Model for {(weights.Moss ? "Anima" : "MOSS Image")}.");
+                return;
             }
-            else if (!g.IsAnima())
+            if (!g.Features.Contains(FeatureID))
             {
-                throw new SwarmUserErrorException(g.IsMossImage() ? "This SnapRef model is for Anima. For MOSS Image, pick one of the Moss SnapRef models." : "SnapRef only works with Anima and MOSS Image models");
+                throw new SwarmUserErrorException("SnapRef parameters specified, but the SnapRef node isn't available on this backend");
             }
             if (weights.Moss)
             {
                 AddMoss(g, weights, references);
                 return;
             }
-            if (g.UserInput.TryGet(SkipLayer, out bool animaSkipLayer) && !animaSkipLayer)
-            {
-                throw new SwarmUserErrorException("SnapRef Skip Layer Guidance is for MOSS Image: SnapRef for Anima doesn't use it");
-            }
-            if (g.UserInput.TryGet(Background, out string animaBackground) && animaBackground != "auto")
-            {
-                throw new SwarmUserErrorException("SnapRef Background is for MOSS Image: SnapRef for Anima reads the whole picture");
-            }
+            // Skip Layer Guidance, Background and Character Strength are MOSS Image's, and do nothing here
             string mode = g.UserInput.Get(Mode, "cs");
             if (mode == "style" && !weights.HasStyleMode)
             {
@@ -328,10 +320,7 @@ public class SnapRefExtension : Extension
         {
             throw new SwarmUserErrorException("SnapRef Skip Layer Guidance needs ComfyUI's SkipLayerGuidanceDiTSimple node, which this backend doesn't have. Update the backend, or turn SnapRef Skip Layer Guidance off.");
         }
-        if (g.UserInput.Get(RefCaption, "") != "" || g.UserInput.Get(RefMegapixels, 1) != 1)
-        {
-            throw new SwarmUserErrorException("SnapRef Caption and SnapRef Megapixels are Anima's: SnapRef Moss reads every picture at up to 0.5 megapixels, with no caption. Clear the caption and set Megapixels to 1.");
-        }
+        // Caption and Megapixels are Anima's, and do nothing here: every picture is read at up to 0.5 megapixels, with no caption
         string mode = g.UserInput.Get(Mode, "cs");
         bool twoCharacters = g.UserInput.Get(TwoCharacters, false);
         int characterImages = Math.Clamp(g.UserInput.Get(MixCharacterImages, 1), 1, 2);
